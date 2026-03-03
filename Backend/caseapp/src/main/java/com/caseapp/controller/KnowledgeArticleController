@@ -1,0 +1,121 @@
+package com.caseapp.controller;
+
+import com.caseapp.entity.KnowledgeArticle;
+import com.caseapp.entity.User;
+import com.caseapp.entity.enums.Role;
+import com.caseapp.service.KnowledgeArticleService;
+import com.caseapp.service.UserService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+import jakarta.validation.Valid;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/knowledge")
+@RequiredArgsConstructor
+public class KnowledgeArticleController {
+
+    private final KnowledgeArticleService knowledgeArticleService;
+    private final UserService userService;
+
+    /**
+     * Create a new knowledge article.
+     * Accessible to any authenticated user (ADMIN or USER).
+     */
+    @PostMapping("/add")
+    @PreAuthorize("hasAnyAuthority('ADMIN','USER')")
+    public ResponseEntity<KnowledgeArticle> createArticle(@Valid @RequestBody KnowledgeArticle article,
+                                                          Authentication authentication) {
+        String email = authentication.getName();
+        User user = userService.getUserByEmail(email);
+        KnowledgeArticle created = knowledgeArticleService.createArticle(article, user);
+        return ResponseEntity.ok(created);
+    }
+
+    /**
+     * List knowledge articles.
+     * - ADMIN: sees all articles
+     * - USER: sees only published articles
+     */
+    @GetMapping("/get")
+    @PreAuthorize("hasAnyAuthority('ADMIN','USER')")
+    public ResponseEntity<List<KnowledgeArticle>> listArticles(Authentication authentication) {
+        String email = authentication.getName();
+        User user = userService.getUserByEmail(email);
+
+        if (user.getRole() == Role.ADMIN) {
+            return ResponseEntity.ok(knowledgeArticleService.getAllArticles());
+        } else {
+            return ResponseEntity.ok(knowledgeArticleService.getPublishedArticles());
+        }
+    }
+
+    /**
+     * Get a single article by id.
+     * - ADMIN: can view any article
+     * - USER: can view only published articles (drafts only visible to admins)
+     */
+    @GetMapping("/get/{id}")
+    @PreAuthorize("hasAnyAuthority('ADMIN','USER')")
+    public ResponseEntity<KnowledgeArticle> getArticle(@PathVariable Long id,
+                                                       Authentication authentication) {
+        String email = authentication.getName();
+        User user = userService.getUserByEmail(email);
+        KnowledgeArticle article = knowledgeArticleService.getArticleById(id);
+
+        if (user.getRole() != Role.ADMIN && !article.isPublished()) {
+            // Regular users are not allowed to see unpublished articles
+            return ResponseEntity.status(403).build();
+        }
+
+        return ResponseEntity.ok(article);
+    }
+
+    /**
+     * Update an article.
+     * - ADMIN: can update any article
+     * - USER: can update only articles they created
+     */
+    @PutMapping("/update/{id}")
+    @PreAuthorize("hasAnyAuthority('ADMIN','USER')")
+    public ResponseEntity<KnowledgeArticle> updateArticle(@PathVariable Long id,
+                                                          @Valid @RequestBody KnowledgeArticle updated,
+                                                          Authentication authentication) {
+        String email = authentication.getName();
+        User user = userService.getUserByEmail(email);
+        KnowledgeArticle existing = knowledgeArticleService.getArticleById(id);
+
+        if (user.getRole() != Role.ADMIN) {
+            if (existing.getCreatedBy() == null || !existing.getCreatedBy().getId().equals(user.getId())) {
+                return ResponseEntity.status(403).build();
+            }
+        }
+
+        existing.setTitle(updated.getTitle());
+        existing.setSummary(updated.getSummary());
+        existing.setSystem(updated.getSystem());
+        existing.setCategory(updated.getCategory());
+        existing.setTags(updated.getTags());
+        existing.setContent(updated.getContent());
+        existing.setPublished(updated.isPublished());
+
+        KnowledgeArticle saved = knowledgeArticleService.updateArticle(existing);
+        return ResponseEntity.ok(saved);
+    }
+
+    /**
+     * Delete an article.
+     * Only ADMINs are allowed to delete.
+     */
+    @DeleteMapping("/delete/{id}")
+    @PreAuthorize("hasAuthority('ADMIN')")
+    public ResponseEntity<Void> deleteArticle(@PathVariable Long id) {
+        knowledgeArticleService.deleteArticle(id);
+        return ResponseEntity.noContent().build();
+    }
+}
+

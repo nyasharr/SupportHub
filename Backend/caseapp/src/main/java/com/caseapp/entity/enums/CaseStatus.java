@@ -6,5 +6,11 @@ public enum CaseStatus {
     WAITING_FOR_BANK,
     IN_PROGRESS,
     CLOSED
+    INVESTIGATING,
+    IN_UAT
+    RESOLVED
+
+    
+
 }
 
